@@ -96,8 +96,10 @@
       if (!('speechSynthesis' in window)) return;
       const u = new SpeechSynthesisUtterance(texto);
       const vs = speechSynthesis.getVoices();
-      u.voice = vs.find(v => /^es(-|_)(PE|419|MX|US)/i.test(v.lang)) || vs.find(v => /^es/i.test(v.lang)) || null;
-      u.lang = (u.voice && u.voice.lang) || 'es-PE';
+      const en = window.I18N && window.I18N.lang === 'en';
+      u.voice = en ? (vs.find(v => /^en(-|_)(US|GB)/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null)
+                   : (vs.find(v => /^es(-|_)(PE|419|MX|US)/i.test(v.lang)) || vs.find(v => /^es/i.test(v.lang)) || null);
+      u.lang = (u.voice && u.voice.lang) || (en ? 'en-US' : 'es-PE');
       u.rate = 0.95; u.pitch = 0.85; u.volume = 1;
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) {}
@@ -113,7 +115,7 @@
       const t = c.currentTime;
       let d = atencion(c, t);
       d += atencion(c, t + d) - 0.2;
-      setTimeout(() => voz('¡Alerta sísmica! ¡Alerta sísmica!'), d * 1000);
+      setTimeout(() => voz(window.I18N && I18N.lang === 'en' ? 'Earthquake alert! Earthquake alert!' : '¡Alerta sísmica! ¡Alerta sísmica!'), d * 1000);
       const ds = sirena(c, t + d + 1.6, 1.8, 2.2, 2.4);
       destello();
       return d + 1.6 + ds;
@@ -138,7 +140,7 @@
           o.connect(g).connect(salida); o.start(t + d); o.stop(t + d + dur + 0.05);
         });
       });
-      setTimeout(() => voz('Alerta de emergencia. Mensaje del SISMATE.'), 5300);
+      setTimeout(() => voz(window.I18N && I18N.lang === 'en' ? 'Emergency alert. SISMATE message.' : 'Alerta de emergencia. Mensaje del SISMATE.'), 5300);
       return 7.5;
     },
     'sismo': c => {

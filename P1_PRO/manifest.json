@@ -2756,6 +2756,9 @@
     }
   },
   "files": {
+    ".archivos_app.txt": {
+      "checksum": "b7e1743cb03a472b4e3973c626b18f80"
+    },
     "agentes/kb_articulos.jsonl": {
       "checksum": "c651d9eb7463fa8fa31321bbed0b8145"
     },
@@ -2787,7 +2790,7 @@
       "checksum": "cf27378a0c9e841fdea3c1287e6ed793"
     },
     "app.R": {
-      "checksum": "dd4c4da9a25463557122d33a2848c005"
+      "checksum": "06d7795673a4bdb16cddf0128a114bef"
     },
     "data/costa.geojson": {
       "checksum": "4aae415403e9543e98d5b76c763c9be2"
@@ -2856,16 +2859,25 @@
       "checksum": "429d95a0c617fc3033673c6dda3c2a2c"
     },
     "FUENTES.md": {
-      "checksum": "fdd41d9fcd1f455985e2131fffd88ab3"
+      "checksum": "64705ed3ddec709c320289deff8bfbf8"
+    },
+    "FUENTES_en.md": {
+      "checksum": "f2ffe7b643f622b48a928213cb3e74a4"
     },
     "preparar_datos.R": {
       "checksum": "f4e6a9af0953e4f36fa28c5f2b7f39ea"
+    },
+    "R/cadenas.R": {
+      "checksum": "9312e803a9eef58c134ccad28c602ec2"
     },
     "R/informe.R": {
       "checksum": "25e4603cd40b6c5050f039a1ee133940"
     },
     "R/interpretacion.R": {
-      "checksum": "315c8dddc0043182cf6bf4eb58b90442"
+      "checksum": "bb3dee8269ef2c0c5458c5020d240cd2"
+    },
+    "R/lectura_vivo.R": {
+      "checksum": "a4226ad76a7c73af7a531d071fdb042b"
     },
     "R/malla.R": {
       "checksum": "360c42b13c0d85279cdceb812d1128db"
@@ -2877,7 +2889,7 @@
       "checksum": "b7468a56d88148bafa7880c34649a0fe"
     },
     "R/simulacion.R": {
-      "checksum": "198dc46e50c3320eb301043738ebab16"
+      "checksum": "52cdcb518b229191aa227e53d8f66a38"
     },
     "R/validacion.R": {
       "checksum": "0a3ba4f320b328433181dbacdd482d95"
@@ -2889,16 +2901,22 @@
       "checksum": "a00468f5973ed3ded6920b04216225e2"
     },
     "www/estilos.css": {
-      "checksum": "57d85a5130a035ce01da0f97d98d78d3"
+      "checksum": "18fcfbac070f80874836d7462cedbda6"
+    },
+    "www/i18n.js": {
+      "checksum": "f657e3c0788d4aba239b7f8df7f9c7d1"
+    },
+    "www/i18n_dict.js": {
+      "checksum": "9abe816c79d77f85162a5d53136f13a8"
     },
     "www/mapa3d.js": {
-      "checksum": "e1232a674f363eeac4b59786825bb70f"
+      "checksum": "fd86871cffb64bf1501edc6a5841eb00"
     },
     "www/sonidos.js": {
-      "checksum": "49208c8f9dd29d1d263ccae4acdc0292"
+      "checksum": "5316207501918690082ad22e417cedce"
     },
     "www/tour.js": {
-      "checksum": "c5d95c1fa5204f6e951c97edb72e0fba"
+      "checksum": "a55e3fac41d1620ba4ffd6d72ac44c0c"
     }
   },
   "users": null

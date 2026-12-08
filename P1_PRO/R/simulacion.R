@@ -75,7 +75,26 @@ ESCENARIOS <- list(
     list(lat = -11.217, lon = -77.438, M = 8.2, prof = 45, nota = "Catálogo USGS."),
   "Real 15/06/2025 Callao (USGS Mww 5.6; IGP 6.1)" =
     list(lat = -12.1764, lon = -77.4434, M = 5.6, prof = 40,
-         nota = "Catálogo USGS. OSIPTEL reportó 38 antenas afectadas y ninguna interrupción.")
+         nota = "Catálogo USGS. OSIPTEL reportó 38 antenas afectadas y ninguna interrupción."),
+  # Sismos reales recientes (últimos 2 años, catálogo USGS, hora de Lima)
+  "Real 20/11/2026 Carhuamayo, Junín (USGS Mww 6.7)" =
+    list(lat = -10.889, lon = -75.966, M = 6.7, prof = 125,
+         nota = "Catálogo USGS. Profundidad intermedia; sentido en Lima (148 reportes «¿Lo sentiste?»)."),
+  "Real 18/11/2026 frente a Ica (USGS Mww 5.9)" =
+    list(lat = -15.144, lon = -75.924, M = 5.9, prof = 22,
+         nota = "Catálogo USGS. El mayor de una secuencia en el mar frente a Ica (M5.8 el 13/11 y M5.4 el 16/11)."),
+  "Real 20/08/2026 Andes del sur, cerca de Tambo (USGS Mww 6.7)" =
+    list(lat = -14.632, lon = -73.640, M = 6.7, prof = 99,
+         nota = "Catálogo USGS (35 km ENE de Tambo). Profundidad intermedia, lejos de Lima."),
+  "Real 18/07/2026 Huancayo, Junín (USGS Mww 5.5)" =
+    list(lat = -12.091, lon = -75.269, M = 5.5, prof = 10,
+         nota = "Catálogo USGS. Sismo superficial en el valle del Mantaro; intensidad máxima VII cerca del epicentro."),
+  "Real 19/05/2026 Ica, Pampa de Tate (USGS Mww 5.8)" =
+    list(lat = -14.167, lon = -75.480, M = 5.8, prof = 57,
+         nota = "Catálogo USGS. Sentido en Ica y Lima (30 reportes «¿Lo sentiste?»)."),
+  "Real 27/12/2025 costa de Áncash (USGS Mww 6.2)" =
+    list(lat = -8.983, lon = -79.039, M = 6.2, prof = 58,
+         nota = "Catálogo USGS. En el mar frente a Chimbote; sentido en el norte del país.")
 )
 
 # ---------------------------------------------------------------------------

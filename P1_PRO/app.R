@@ -24,6 +24,8 @@ source("R/validacion.R", encoding = "UTF-8")
 source("R/informe.R", encoding = "UTF-8")
 source("R/vs30_pendiente.R", encoding = "UTF-8")
 source("R/malla.R", encoding = "UTF-8")
+source("R/cadenas.R", encoding = "UTF-8")
+source("R/lectura_vivo.R", encoding = "UTF-8")
 
 if (!file.exists("data/sitios.csv")) source("preparar_datos.R", encoding = "UTF-8")
 
@@ -79,6 +81,9 @@ AGENTES <- list(
   defensa_civil = list(nombre = "INDECI / COEN", sub = "Defensa civil", icono = "shield-heart", color = "#ef4444"),
   autoridad_datos = list(nombre = "Autoridad de datos", sub = "ANPD · MINJUSDH", icono = "user-shield", color = "#38bdf8"))
 
+# Versión de los archivos de www/ según su fecha: evita que el navegador use una copia vieja en caché
+v_www <- function(f) paste0(f, "?v=", as.integer(file.mtime(file.path("www", f))))
+
 # ------------------------------------------------------------------ componentes de UI
 ayuda <- function(texto, titulo = NULL) {
   popover(tags$span(class = "ayuda", icon("circle-question")), texto, title = titulo, placement = "right")
@@ -103,9 +108,9 @@ leyenda <- HTML(paste0(
   "<span class='dot' style='background:#fff'></span>Hospital <span class='dot' style='background:#ff7800'></span>Bomberos<br>",
   "<span style='color:#ff0080'>━</span> Ruptura &nbsp;<span style='color:#00f0ff'>◯</span> Tsunami</div>"))
 
-mapa_div <- function(id, center, zoom, extra = NULL) {
+mapa_div <- function(id, center, zoom, extra = NULL, estilo = "oscuro") {
   div(class = "p1-map-wrap",
-      div(id = id, class = "p1map", `data-center` = toJSON(center), `data-zoom` = zoom),
+      div(id = id, class = "p1map", `data-center` = toJSON(center), `data-zoom` = zoom, `data-estilo` = estilo),
       div(id = paste0(id, "_reloj"), class = "p1-reloj"),
       extra)
 }
@@ -120,7 +125,60 @@ tarjeta_caso <- function(id, c) {
                   icon("play"), " Cargar y simular"))
 }
 
+# Eslabón de una cadena de respuesta (tarjeta con ícono, momento y detalle)
+eslabon <- function(icono, titulo, tiempo, sub = NULL, clase = "") {
+  div(class = paste("eslabon", clase),
+      div(class = "es-icono", icon(icono)),
+      div(class = "es-cuerpo", div(class = "es-titulo", titulo), div(class = "es-tiempo", tiempo),
+          if (!is.null(sub)) div(class = "es-sub", sub)))
+}
+cadena_fila <- function(titulo, etiqueta, clase, ...) {
+  pasos <- list(...)
+  conectados <- unlist(lapply(seq_along(pasos), function(i)
+    if (i < length(pasos)) list(pasos[[i]], div(class = "es-flecha", icon("chevron-right"))) else list(pasos[[i]])), recursive = FALSE)
+  div(class = paste("cadena-fila", clase),
+      div(class = "cf-cab", tags$b(titulo), tags$span(class = "cf-etiqueta", etiqueta)),
+      div(class = "cf-eslabones", conectados))
+}
+dato <- function(valor, texto, clase = "") div(class = paste("dato", clase), div(class = "dato-v", valor), div(class = "dato-t", texto))
+ETAPAS_NOMBRE <- c("1" = "Impacto y alerta", "2" = "Red degradada y congestión", "3" = "Búsqueda de víctimas", "4" = "Restablecimiento y roaming")
+
 # ------------------------------------------------------------------ pestañas
+tab_cadenas <- nav_panel(
+  "Cadenas", value = "cadenas", icon = icon("diagram-project"),
+  div(class = "cab-pestana",
+      tags$h2(icon("diagram-project"), " Cadenas de respuesta"),
+      tags$p("Quién responde a quién y cuánto tarda cada eslabón. Se usa el sismo simulado en el Simulador 3D y la ejecución de los agentes elegida en Agentes IA.")),
+  navset_card_underline(id = "cadena_tab",
+    nav_panel(tagList(icon("bell"), " Alerta sísmica"),
+      uiOutput("cad_alerta_datos"),
+      uiOutput("cad_alerta_cadena"),
+      layout_columns(col_widths = c(12),
+        card(card_header(icon("stopwatch"), tags$b(" La carrera contra la onda S"),
+                         tags$small(class = "text-muted", " · segundos desde el inicio de la ruptura")),
+             card_body(plotlyOutput("cad_alerta_tiempo", height = 290)))),
+      card(card_header(icon("map-pin"), tags$b(" ¿Quién recibe la alerta a tiempo? Segundos de aviso por distrito"),
+                       tags$small(class = "text-muted", " · a la derecha del 0 la alerta llega antes del sacudimiento")),
+           card_body(plotlyOutput("cad_alerta_distritos", height = 660)))),
+    nav_panel(tagList(icon("people-arrows"), " Decisiones de los agentes"),
+      div(class = "barra-filtros",
+          selectInput("cad_etapa", "Etapa", c("Todas las etapas" = "todas", setNames(names(ETAPAS_NOMBRE), paste(names(ETAPAS_NOMBRE), "·", ETAPAS_NOMBRE))), width = "320px"),
+          uiOutput("cad_corrida_txt")),
+      card(card_header(icon("route"), tags$b(" De la institución a la norma y al vacío legal"),
+                       tags$small(class = "text-muted", " · el grosor es el número de decisiones")),
+           card_body(plotlyOutput("cad_sankey", height = 520))),
+      card(card_header(icon("comments"), tags$b(" Conversación entre instituciones"),
+                       tags$small(class = "text-muted", " · mensajes enviados en cada ronda")),
+           card_body(uiOutput("cad_mensajes")))),
+    nav_panel(tagList(icon("tower-broadcast"), " Restablecimiento de la red"),
+      div(class = "barra-filtros",
+          radioButtons("cad_op", "Operador", c("Todos" = "todos", "A" = "A", "B" = "B", "C" = "C", "D" = "D"), inline = TRUE)),
+      uiOutput("cad_red_pasos"),
+      card(card_header(icon("chart-area"), tags$b(" Sitios afectados hora por hora (0-72 h)"),
+                       tags$small(class = "text-muted", " · porcentaje de los sitios del operador")),
+           card_body(plotlyOutput("cad_red_area", height = 400)))))
+)
+
 tab_inicio <- nav_panel(
   "Inicio", value = "inicio", icon = icon("house"),
   div(class = "hero",
@@ -147,9 +205,11 @@ tab_inicio <- nav_panel(
   div(class = "seccion-titulo", icon("layer-group"), " ¿Qué hay en cada menú?"),
   layout_column_wrap(width = "240px", fill = FALSE,
     div(class = "modulo", icon("house-crack"), tags$h6("Simulador 3D"), tags$p("Gemelo digital: sismo, antenas, alertas, tsunami y escenarios «¿qué pasaría si?».")),
+    div(class = "modulo", icon("diagram-project"), tags$h6("Cadenas de respuesta"), tags$p("Quién responde a quién: la alerta sísmica, las decisiones entre instituciones y el restablecimiento de la red.")),
     div(class = "modulo", icon("people-group"), tags$h6("Agentes IA"), tags$p("Cuatro instituciones simuladas por IA deciden citando la ley; se auditan sus razonamientos.")),
     div(class = "modulo", icon("satellite-dish"), tags$h6("Monitoreo en vivo"), tags$p("Sismos reales del USGS actualizados cada 5 minutos y nivel de alerta.")),
-    div(class = "modulo", icon("scale-balanced"), tags$h6("Vacíos legales"), tags$p("Los 10 vacíos detectados, con la norma peruana y el ejemplo internacional.")))
+    div(class = "modulo", icon("scale-balanced"), tags$h6("Vacíos legales"), tags$p("Los 10 vacíos detectados, con la norma peruana y el ejemplo internacional.")),
+    div(class = "modulo", icon("clipboard-check"), tags$h6("Evidencia"), tags$p("Validación con 167 intensidades reales, 15 pruebas automáticas y las fuentes de cada dato.")))
 )
 
 tab_sim <- nav_panel(
@@ -182,7 +242,8 @@ tab_sim <- nav_panel(
         accordion_panel("Capas del mapa", icon = icon("layer-group"),
           radioButtons("modo", "Colorear el mapa por", c("Intensidad del sismo (MMI)" = "mmi", "Tiempo de aviso" = "aviso")),
           checkboxGroupInput("ops", "Operadores", c("A" = "A", "B" = "B", "C" = "C", "D" = "D"), selected = c("A", "B", "C", "D"), inline = TRUE),
-          radioButtons("base", "Mapa base", c("Oscuro" = "oscuro", "Satélite (Esri)" = "satelite"), "oscuro", inline = TRUE),
+          radioButtons("base", "Mapa base", c("Calles (tipo Google)" = "calles", "Satélite con calles" = "satelite"), "calles", inline = TRUE),
+          input_switch("solo_problemas", etiqueta("Solo antenas con problemas", "Oculta las antenas operativas y deja solo las que están con batería, caídas o restablecidas. De lejos se ven como puntos; al acercar el zoom, como columnas 3D."), FALSE),
           checkboxGroupInput("capas", "Capas", c("Intensidad continua y distritos" = "distritos", "Antenas" = "sitios",
                                                  "Hospitales y bomberos" = "servicios", "Costa" = "costa",
                                                  "Edificios 3D (OSM, acerca el zoom)" = "edificios"),
@@ -201,7 +262,7 @@ tab_sim <- nav_panel(
         card_header(class = "d-flex align-items-center gap-2",
           icon("map-location-dot"), tags$b("Lima Metropolitana y Callao · vista 3D"),
           tags$span(class = "ms-auto small text-muted", "Arrastra para mover · clic derecho para inclinar")),
-        card_body(padding = 0, mapa_div("map_sim", c(-77.0, -12.15), 9.7, leyenda)),
+        card_body(padding = 0, mapa_div("map_sim", c(-77.0, -12.15), 9.7, leyenda, estilo = "claro")),
         card_footer(div(id = "linea_tiempo",
           sliderInput("t", tags$span(icon("clock"), " Tiempo desde el sismo (horas) · pulsa ▶ para reproducir"), 0, 72, 0, step = 0.5,
                       width = "100%", animate = animationOptions(interval = 700))))),
@@ -253,7 +314,7 @@ tab_agentes <- nav_panel(
 )
 
 tab_vivo <- nav_panel(
-  "Monitoreo en vivo", value = "vivo", icon = icon("satellite-dish"),
+  "En vivo", value = "vivo", icon = icon("satellite-dish"),
   layout_sidebar(
     sidebar = sidebar(
       width = 300,
@@ -273,9 +334,15 @@ tab_vivo <- nav_panel(
       kpi("v_n", "Sismos en el periodo", "chart-simple", "k-azul", "Cantidad de sismos que cumplen el filtro de magnitud."),
       kpi("v_max", "Mayor magnitud", "arrow-up-wide-short", "k-naranja", "La magnitud más alta registrada en el periodo."),
       kpi("v_nivel", "Nivel de alerta", "traffic-light", "k-rojo", "Nivel propuesto por el prototipo según magnitud y distancia a Lima.")),
-    card(full_screen = TRUE,
-         card_header(icon("earth-americas"), " Sismicidad del Perú en 3D · altura = magnitud · color = profundidad (rojo superficial → azul profundo)"),
-         card_body(padding = 0, mapa_div("map_vivo", c(-75.5, -10.5), 4.7))),
+    layout_columns(col_widths = c(8, 4), fill = FALSE,
+      card(full_screen = TRUE,
+           card_header(icon("earth-americas"), " Sismicidad del Perú en 3D · altura = magnitud · color = profundidad (rojo superficial → azul profundo)"),
+           card_body(padding = 0, mapa_div("map_vivo", c(-75.5, -10.5), 4.7))),
+      card(class = "card-lectura card-vivo",
+           card_header(icon("tower-broadcast"), tags$b(" Qué está pasando ahora"), tags$small(class = "text-muted", " · en lenguaje claro")),
+           card_body(uiOutput("vivo_lectura"),
+                     tags$h6(class = "titulo-adv", icon("triangle-exclamation"), " Advertencias a tener en cuenta"),
+                     uiOutput("vivo_advertencias")))),
     card(card_header(icon("list"), " Eventos recientes"), DTOutput("tabla_vivo"))
   )
 )
@@ -289,7 +356,12 @@ tab_norm <- nav_panel(
 )
 
 tab_valid <- nav_panel(
-  "Validación", value = "valid", icon = icon("clipboard-check"),
+  "Evidencia", value = "valid", icon = icon("clipboard-check"),
+  div(class = "cab-pestana",
+      tags$h2(icon("clipboard-check"), " Evidencia"),
+      tags$p("Por qué confiar en los resultados: validación con datos reales, pruebas automáticas y las fuentes de cada dato.")),
+  navset_card_underline(id = "evid_tab",
+   nav_panel(tagList(icon("clipboard-check"), " Validación del modelo"),
   uiOutput("banner_validacion"),
   div(class = "fila-kpi",
     kpi("val_calib", "Error al calibrar", "bullseye", "k-teal", "Error (RMSE) con las 167 intensidades reales usando los coeficientes de la app; cada sismo pesa lo mismo. Mide el ajuste, no la capacidad de predecir."),
@@ -319,12 +391,11 @@ tab_valid <- nav_panel(
   card(card_header(class = "d-flex align-items-center gap-2", icon("vial-circle-check"), tags$b(" Pruebas de coherencia del simulador"),
                    tags$span(class = "ms-auto", downloadButton("dl_validacion", "Descargar validación (CSV)", class = "btn-sm btn-descarga"))),
        card_body(DTOutput("tabla_pruebas"))),
-  card(card_header(icon("database"), tags$b(" Las 167 observaciones reales y sus predicciones")), card_body(DTOutput("tabla_val_obs")))
-)
-
-tab_fuentes <- nav_panel(
-  "Datos y fuentes", value = "fuentes", icon = icon("database"),
-  card(card_body(includeMarkdown("FUENTES.md")))
+  card(card_header(icon("database"), tags$b(" Las 167 observaciones reales y sus predicciones")), card_body(DTOutput("tabla_val_obs")))),
+   nav_panel(tagList(icon("database"), " Datos y fuentes"),
+     div(class = "md-fuentes",
+         div(class = "solo-es", includeMarkdown("FUENTES.md")),
+         div(class = "solo-en", includeMarkdown("FUENTES_en.md")))))
 )
 
 centro_alertas <- div(class = "offcanvas offcanvas-end offcanvas-alertas", tabindex = "-1", id = "centroAlertas",
@@ -342,20 +413,25 @@ ui <- page_navbar(
                     tags$b("SOS Net"), tags$span(class = "marca-sub", " Perú")),
   theme = bs_theme(version = 5, bg = "#0b1220", fg = "#e6edf6", primary = "#14b8a6", secondary = "#334155",
                    success = "#22c55e", info = "#38bdf8", warning = "#f59e0b", danger = "#ef4444",
-                   base_font = font_google("Inter", local = FALSE), heading_font = font_google("Poppins", local = FALSE),
+                   base_font = font_google("Inter", local = FALSE), heading_font = font_google("Inter", local = FALSE),
                    "navbar-bg" = "#0b1220", "card-bg" = "#111a2e", "border-radius" = "0.9rem"),
   fillable = FALSE,
   header = tags$head(
     tags$link(rel = "stylesheet", href = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"),
     tags$script(src = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"),
     tags$script(src = "https://unpkg.com/deck.gl@9.0.38/dist.min.js"),
+    tags$script(src = "https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js"),
+    tags$script(src = "https://cdn.jsdelivr.net/npm/d3-contour@4.0.2/dist/d3-contour.min.js"),
     tags$link(rel = "stylesheet", href = "https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css"),
     tags$script(src = "https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"),
-    tags$link(rel = "stylesheet", href = "estilos.css")
+    tags$link(rel = "stylesheet", href = v_www("estilos.css"))
   ),
-  tab_inicio, tab_sim, tab_agentes, tab_vivo, tab_norm, tab_valid, tab_fuentes,
+  tab_inicio, tab_sim, tab_cadenas, tab_agentes, tab_norm, tab_vivo, tab_valid,
   nav_spacer(),
-  nav_item(tags$button(class = "btn btn-nav-ayuda", onclick = "iniciarTour()", icon("route"), " ¿Cómo se usa?")),
+  nav_item(div(class = "lang-toggle", role = "group", `aria-label` = "Idioma / Language",
+               tags$button(type = "button", `data-lang` = "es", class = "activo", onclick = "I18N.set('es')", "ES"),
+               tags$button(type = "button", `data-lang` = "en", onclick = "I18N.set('en')", "EN"))),
+  nav_item(tags$button(class = "btn btn-nav-ayuda", onclick = "iniciarTour()", title = "¿Cómo se usa? Recorrido guiado", `aria-label` = "¿Cómo se usa? Recorrido guiado", icon("route"))),
   nav_item(tags$button(id = "btn_sonido", class = "btn btn-sonido", onclick = "SismoSonido.alternar()",
                        title = "Sonido de alarmas", icon("volume-high"))),
   nav_item(tags$button(id = "btn_alertas", class = "btn btn-campana", `data-bs-toggle` = "offcanvas",
@@ -363,7 +439,7 @@ ui <- page_navbar(
                        tags$span(class = "badge-alertas", textOutput("n_alertas", inline = TRUE)))),
   footer = tagList(centro_alertas,
                    div(class = "pie", "SOS Net Perú · Prototipo AI for Good Sandbox 2026 · Datos: INEI Censo 2025, OpenCelliD (CC BY-SA 4.0), USGS, OpenStreetMap · Modelos ilustrativos"),
-                   tags$script(src = "sonidos.js"), tags$script(src = "mapa3d.js"), tags$script(src = "tour.js"))
+                   tags$script(src = v_www("i18n_dict.js")), tags$script(src = v_www("i18n.js")), tags$script(src = v_www("sonidos.js")), tags$script(src = v_www("mapa3d.js")), tags$script(src = v_www("tour.js")))
 )
 
 # ------------------------------------------------------------------ SERVER
@@ -438,8 +514,14 @@ server <- function(input, output, session) {
       epi = list(lon = s$p$lon, lat = s$p$lat), tsunami = s$tsunami,
       ruptura = if (is.null(s$ruptura)) list() else s$ruptura, L_km = round(s$L_km),
       malla = malla_escenario(s, MALLA)))
-    session$sendCustomMessage("p1_fly", list(id = "map_sim", lon = 0.3 * s$p$lon + 0.7 * -77.02,
-                                             lat = 0.3 * s$p$lat + 0.7 * -12.12, zoom = 9.4))
+    # Sismo cercano: centrar en Lima. Sismo lejano: encuadrar a la vez el epicentro y Lima
+    if (dist_km(s$p$lat, s$p$lon, -12.12, -77.02) < 90) {
+      session$sendCustomMessage("p1_fly", list(id = "map_sim", lon = 0.3 * s$p$lon + 0.7 * -77.02,
+                                               lat = 0.3 * s$p$lat + 0.7 * -12.12, zoom = 9.4))
+    } else {
+      session$sendCustomMessage("p1_fly", list(id = "map_sim",
+        bounds = list(c(min(s$p$lon, -77.25), min(s$p$lat, -12.45)), c(max(s$p$lon, -76.75), max(s$p$lat, -11.75)))))
+    }
     session$sendCustomMessage("p1_animate", list(
       id = "map_sim", epi = list(lon = s$p$lon, lat = s$p$lat), prof = s$p$prof,
       t_alerta = s$t_alerta, sim_s = min(150, max(60, max(s$t_s) + 15)), dur_ms = 15000))
@@ -455,9 +537,10 @@ server <- function(input, output, session) {
     tsu_km <- if (s$tsunami) min(450, V_TSUNAMI_KMH * input$t) else 0
     session$sendCustomMessage("p1_update", list(
       id = "map_sim", est = est, tver = input$t, ops = as.list(input$ops %||% character(0)),
-      vis = as.list(setNames(c("distritos", "sitios", "servicios", "costa", "edificios") %in% input$capas,
-                             c("distritos", "sitios", "servicios", "costa", "edificios"))),
-      base = input$base %||% "oscuro", modo = input$modo, tsunami = s$tsunami, tsuKm = tsu_km, terrain = isTRUE(input$terreno)))
+      vis = c(as.list(setNames(c("distritos", "sitios", "servicios", "costa", "edificios") %in% input$capas,
+                               c("distritos", "sitios", "servicios", "costa", "edificios"))),
+              list(solo_problemas = isTRUE(input$solo_problemas))),
+      base = input$base %||% "calles", modo = input$modo, tsunami = s$tsunami, tsuKm = tsu_km, terrain = isTRUE(input$terreno)))
   })
 
   # ---------------------------------------------------- KPIs con interpretación
@@ -663,6 +746,18 @@ server <- function(input, output, session) {
     ic <- c(ROJO = "circle-exclamation", AMARILLO = "triangle-exclamation", VERDE = "circle-check")[[n$n]]
     div(class = paste0("banner banner-", cls), icon(ic), tags$b(paste(" Nivel", n$n, "· ")), n$txt)
   })
+  # Qué está pasando ahora y advertencias (interpretación de los sismos en vivo)
+  lect_vivo <- reactive(lectura_vivo(vivo(), as.numeric(input$periodo), nivel()$n, contorno, lima = LIMA))
+  output$vivo_lectura <- renderUI({
+    tagList(lapply(lect_vivo()$items, function(it)
+      div(class = paste("lectura-item", paste0("li-", it$color)),
+          div(class = "li-icono", icon(it$icono)),
+          div(tags$b(it$titulo), tags$p(it$texto)))))
+  })
+  output$vivo_advertencias <- renderUI({
+    tags$ul(class = "lista-adv", lapply(lect_vivo()$advertencias, function(a)
+      tags$li(class = paste0("adv-", a$color), icon(a$icono), tags$span(a$texto))))
+  })
   output$v_ultimo <- renderText({ v <- vivo(); if (!nrow(v)) "—" else sprintf("M%.1f", v$mag[1]) })
   output$v_ultimo_sub <- renderText({ v <- vivo(); if (!nrow(v)) "" else paste(v$fecha[1], "·", substr(v$lugar[1], 1, 32)) })
   output$v_n <- renderText(nrow(vivo()))
@@ -799,6 +894,156 @@ server <- function(input, output, session) {
             div(icon("lightbulb"), tags$b(" Propuesta: "), RECOMENDACION[[r$ID]])))
     })))
   })
+  # ---------------------------------------------------- cadenas de respuesta
+  tema_cad <- function(p, xt = "", yt = "", leyenda = TRUE) {
+    p |> layout(paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
+                font = list(color = "#cbd5e1", family = "Inter", size = 12),
+                xaxis = list(title = xt, gridcolor = "#1f2a44", zeroline = FALSE),
+                yaxis = list(title = yt, gridcolor = "#1f2a44", zeroline = FALSE),
+                showlegend = leyenda, legend = list(orientation = "h", y = -0.22, font = list(size = 11)),
+                margin = list(l = 10, r = 20, t = 10, b = 10), hoverlabel = list(bgcolor = "#0f1729", font = list(color = "#e6edf6"))) |>
+      config(displaylogo = FALSE, modeBarButtonsToRemove = c("lasso2d", "select2d", "autoScale2d"))
+  }
+  cad_al <- reactive(cadena_alerta(sim(), distritos))
+
+  output$cad_alerta_datos <- renderUI({
+    a <- cad_al()
+    div(class = "fila-datos",
+        dato(sprintf("%.0f s", a$t_det), "la red sísmica detecta el sismo"),
+        dato(sprintf("%.0f–%.0f s", a$s_min, a$s_max), "la onda S sacude los distritos de Lima", "d-rojo"),
+        dato(sprintf("%.0f s", a$t_man), sprintf("llega la alerta hoy · %.0f %% la recibe tarde", 100 * a$tarde_manual), "d-rojo"),
+        dato(sprintf("%.0f s", a$t_aut), sprintf("llegaría con la propuesta G5 · %.0f %% tarde", 100 * a$tarde_auto), "d-verde"))
+  })
+  output$cad_alerta_cadena <- renderUI({
+    a <- cad_al(); p <- sim()$p
+    dif_man <- a$t_man - a$s_med; dif_aut <- a$s_med - a$t_aut
+    inicio <- list(
+      eslabon("wave-square", "Ruptura en la fosa", "t = 0 s", sprintf("M%.1f · %d km de profundidad", p$M, as.integer(p$prof))),
+      eslabon("tower-broadcast", "Estación del IGP capta la onda P", sprintf("t = %.0f s", a$t_p_est), "estación costera más cercana"),
+      eslabon("microchip", "Detección automática", sprintf("t = %.0f s", a$t_det), "4 s de procesamiento"))
+    tagList(
+      do.call(cadena_fila, c(list("Hoy", "cadena manual (DS 051-2010-MTC, Directiva INDECI 003-2024)", "cf-hoy"), inicio, list(
+        eslabon("user-clock", "Aprobación manual en el COEN", sprintf("+%.0f s", a$lat_manual), "monitoreo → evaluador → operador", "es-malo"),
+        eslabon("mobile-screen", "Los celulares reciben la alerta", sprintf("t = %.0f s", a$t_man),
+                if (dif_man > 0) sprintf("%.0f s DESPUÉS del sacudimiento", dif_man) else sprintf("%.0f s antes del sacudimiento", -dif_man),
+                if (dif_man > 0) "es-malo" else "es-bueno")))),
+      do.call(cadena_fila, c(list("Propuesta G5", "mensaje preaprobado (Ley 30472, art. 3.2 ya lo permite)", "cf-prop"), inicio, list(
+        eslabon("bolt", "Envío automático por umbral", sprintf("+%.0f s", a$lat_auto), "sin aprobación manual en el momento", "es-bueno"),
+        eslabon("mobile-screen", "Los celulares reciben la alerta", sprintf("t = %.0f s", a$t_aut),
+                if (dif_aut > 0) sprintf("%.0f s ANTES del sacudimiento", dif_aut) else sprintf("%.0f s después del sacudimiento", -dif_aut),
+                if (dif_aut > 0) "es-bueno" else "es-malo")))))
+  })
+  output$cad_alerta_tiempo <- renderPlotly({
+    a <- cad_al()
+    filas <- c("Propuesta G5 (automática)", "Hoy (cadena manual)")
+    seg <- data.frame(fila = rep(filas, each = 3),
+                      tramo = c("Onda P viaja a la estación", "Detección automática", "Envío automático",
+                                "Onda P viaja a la estación", "Detección automática", "Aprobación manual en el COEN"),
+                      inicio = c(0, a$t_p_est, a$t_det, 0, a$t_p_est, a$t_det),
+                      fin = c(a$t_p_est, a$t_det, a$t_aut, a$t_p_est, a$t_det, a$t_man),
+                      color = c("#64748b", "#38bdf8", "#22c55e", "#64748b", "#38bdf8", "#ef4444"))
+    seg$fila <- factor(seg$fila, levels = filas)
+    p <- plot_ly()
+    for (i in seq_len(nrow(seg))) p <- p |> add_bars(y = seg$fila[i], x = seg$fin[i] - seg$inicio[i], base = seg$inicio[i],
+      orientation = "h", marker = list(color = seg$color[i]), name = seg$tramo[i], showlegend = i <= 3 || i == 6,
+      hovertemplate = sprintf("%s<br>%.0f → %.0f s<extra></extra>", seg$tramo[i], seg$inicio[i], seg$fin[i]))
+    tema_cad(p, "segundos desde el inicio de la ruptura") |>
+      layout(barmode = "overlay", bargap = 0.45, xaxis = list(range = c(0, a$t_man * 1.04), title = list(standoff = 8)),
+             legend = list(orientation = "h", y = -0.42, font = list(size = 11)), margin = list(l = 10, r = 20, t = 24, b = 60),
+             shapes = list(list(type = "rect", x0 = a$s_min, x1 = a$s_max, y0 = 0, y1 = 1, yref = "paper",
+                                fillcolor = "rgba(239,68,68,0.25)", line = list(width = 0))),
+             annotations = list(list(x = a$s_max, y = 1.02, yref = "paper", xanchor = "left", showarrow = FALSE,
+                                     text = sprintf("Onda S sacude Lima (%.0f–%.0f s)", a$s_min, a$s_max), font = list(color = "#fca5a5"))))
+  })
+  output$cad_alerta_distritos <- renderPlotly({
+    a <- cad_al(); d <- a$distritos
+    d$distrito <- factor(d$distrito, levels = d$distrito[order(-d$t_s)])
+    d$txt <- sprintf("%s · %s hab.", d$distrito, format(d$poblacion, big.mark = " "))
+    plot_ly(d) |>
+      add_segments(x = ~aviso_manual, xend = ~aviso_auto, y = ~distrito, yend = ~distrito,
+                   line = list(color = "#334155", width = 2), showlegend = FALSE, hoverinfo = "skip") |>
+      add_markers(x = ~aviso_manual, y = ~distrito, name = "Hoy (cadena manual)", text = ~txt,
+                  marker = list(color = "#ef4444", size = 8),
+                  hovertemplate = "%{text}<br>aviso: %{x:.0f} s (negativo = tarde)<extra>hoy</extra>") |>
+      add_markers(x = ~aviso_auto, y = ~distrito, name = "Propuesta G5 (automática)", text = ~txt,
+                  marker = list(color = "#22c55e", size = 8),
+                  hovertemplate = "%{text}<br>aviso: %{x:.0f} s<extra>propuesta G5</extra>") |>
+      tema_cad("segundos de aviso antes del sacudimiento (negativo = la alerta llega tarde)") |>
+      layout(yaxis = list(title = "", tickfont = list(size = 10), tickmode = "array",
+                          tickvals = levels(d$distrito), ticktext = levels(d$distrito)),
+             shapes = list(list(type = "line", x0 = 0, x1 = 0, y0 = 0, y1 = 1, yref = "paper",
+                                line = list(color = "#e6edf6", dash = "dash", width = 1))),
+             annotations = list(list(x = 0, y = 1.01, yref = "paper", showarrow = FALSE, xanchor = "left",
+                                     text = " llega la onda S", font = list(color = "#e6edf6"))))
+  })
+
+  cad_ag <- reactive({ regs <- bitacora(); req(length(regs)); cadena_agentes(regs, KB, input$cad_etapa %||% "todas") })
+  output$cad_corrida_txt <- renderUI({
+    r <- resumen_bit()
+    tags$p(class = "small text-muted mb-0", icon("circle-info"),
+           sprintf(" Ejecución: %s · modelo %s. Se cambia en la pestaña Agentes IA.", input$corrida %||% "-", r$modelo %||% "-"))
+  })
+  output$cad_sankey <- renderPlotly({
+    f <- cad_ag()$flujo; req(!is.null(f), nrow(f) > 0)
+    sk <- sankey_agentes(f, lapply(AGENTES, `[[`, "nombre"), lapply(AGENTES, `[[`, "color"))
+    plot_ly(type = "sankey", arrangement = "snap", valueformat = ".0f", valuesuffix = " decisiones",
+            node = list(label = sk$etiquetas, color = sk$color, pad = 16, thickness = 18,
+                        line = list(color = "#0b1220", width = 0.5),
+                        hovertemplate = "%{label}<br>%{value}<extra></extra>"),
+            link = list(source = sk$src, target = sk$dst, value = sk$valor, color = sk$color_enlace)) |>
+      layout(paper_bgcolor = "rgba(0,0,0,0)", font = list(color = "#e6edf6", family = "Inter", size = 12),
+             margin = list(l = 10, r = 10, t = 10, b = 10)) |>
+      config(displaylogo = FALSE)
+  })
+  output$cad_mensajes <- renderUI({
+    m <- cad_ag()$mensajes
+    if (is.null(m) || !nrow(m)) return(tags$p(class = "text-muted", "No hubo mensajes en esta etapa."))
+    chip <- function(id) {
+      a <- AGENTES[[id]] %||% list(nombre = if (id == "operador_b") "Operador B" else id,
+                                   icono = if (id == "operador_b") "tower-cell" else "user", color = "#94a3b8")
+      tags$span(class = "chip-ag", style = sprintf("--c:%s", a$color), icon(a$icono), " ", a$nombre)
+    }
+    tagList(lapply(split(m, m$etapa), function(me) {
+      div(class = "msg-etapa",
+          tags$h6(class = "etapa-titulo", tags$span(class = "etapa-n", me$etapa[1]), ETAPAS_NOMBRE[[as.character(me$etapa[1])]]),
+          lapply(split(me, me$ronda), function(mr) div(class = "msg-ronda",
+            tags$span(class = "msg-ronda-t", paste("Ronda", mr$ronda[1])),
+            lapply(seq_len(nrow(mr)), function(i) div(class = "msg",
+              div(class = "msg-ruta", chip(mr$de[i]), icon("arrow-right-long", class = "msg-flecha"), chip(mr$para[i])),
+              tags$p(class = "msg-texto", mr$contenido[i]))))))
+    }))
+  })
+
+  cad_rd <- reactive({
+    ops <- if (identical(input$cad_op, "todos") || is.null(input$cad_op)) c("A", "B", "C", "D") else input$cad_op
+    cadena_red(sim(), sitios, ops)
+  })
+  output$cad_red_pasos <- renderUI({
+    r <- cad_rd()
+    cadena_fila("Cadena de la falla", sprintf("%s sitios del operador elegido", fmt_n(r$n)), "cf-red",
+      eslabon("plug-circle-xmark", "Se corta la luz", sprintf("%.0f %% con batería", r$bat_max), "las antenas siguen funcionando un tiempo", "es-alerta"),
+      eslabon("battery-quarter", "Se agotan las baterías", sprintf("pico: %.0f %% caídas", r$pico), sprintf("a las %d h del sismo", r$h_pico), "es-malo"),
+      eslabon("screwdriver-wrench", "Reparación en campo", if (is.na(r$h_50)) "-" else sprintf("%d h", r$h_50), "para recuperar la mitad de lo caído", "es-alerta"),
+      eslabon("signal", "Red restablecida", sprintf("%.0f %% caídas a las 72 h", r$final), "con roaming (G1) se cubre antes a los clientes", "es-bueno"))
+  })
+  output$cad_red_area <- renderPlotly({
+    d <- cad_rd()$datos
+    col <- c("Operativa" = "#009E73", "Con batería" = "#F0E442", "Caída" = "#D55E00", "Restablecida" = "#56B4E9")
+    p <- plot_ly()
+    for (e in c("Caída", "Con batería", "Restablecida")) {
+      de <- d[d$estado == e, ]
+      p <- p |> add_trace(data = de, x = ~hora, y = ~pct, type = "scatter", mode = "lines", stackgroup = "uno",
+                          name = e, line = list(width = 0.5, color = col[[e]]), fillcolor = col[[e]],
+                          hovertemplate = paste0(e, ": %{y:.1f} %<extra>%{x} h</extra>"))
+    }
+    tema_cad(p, "horas desde el sismo", "% de los sitios") |>
+      layout(hovermode = "x unified", yaxis = list(rangemode = "tozero", ticksuffix = " %"),
+             annotations = list(list(x = 1, y = 1, xref = "paper", yref = "paper", xanchor = "right", showarrow = FALSE,
+                                     text = "El resto de los sitios sigue operativo", font = list(color = "#94a3b8", size = 11))),
+             shapes = list(list(type = "line", x0 = input$t, x1 = input$t, y0 = 0, y1 = 1, yref = "paper",
+                                line = list(color = "#e6edf6", dash = "dash", width = 1))))
+  })
+
   # ---------------------------------------------------- descargables de las 72 h
   etiqueta_sim <- reactive(etiqueta_escenario(sim()$p))
   alertas_dl <- reactive(alertas_72h(sim(), etiqueta_sim()))

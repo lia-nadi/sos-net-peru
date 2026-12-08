@@ -1,4 +1,4 @@
-### Datos reales · Real data
+### Datos reales
 
 | Capa | Fuente | Detalle |
 |---|---|---|
@@ -15,12 +15,12 @@
 | Edificios 3D | **OpenStreetMap** vía **OpenFreeMap** (esquema OpenMapTiles) | Alturas `render_height` |
 | Costa | **OpenStreetMap** (`natural=coastline`) | Un distrito es costero si toca una franja de 400 m de la línea de costa |
 
-### Modelos (ilustrativos) · Models (illustrative)
+### Modelos (ilustrativos)
 - **Fuente sísmica:** para M ≥ 7, una ruptura lineal en la fosa (azimut 325°) de longitud L = 10^(-2,44 + 0,59·M) km, según Wells & Coppersmith (1994).
 - **Intensidad:** MMI = 6,52 + 0,76·M − 3,54·log10(R) + ΔMMI del suelo.
   - Se calibró por mínimos cuadrados ponderados (cada sismo pesa lo mismo) con **167 intensidades reales de 28 sismos** (USGS ShakeMap e IGP).
   - Antes se usaban solo 9 datos. Esa calibración exageraba la intensidad de los grandes terremotos (sesgo de +0,59 grados).
-- **Validación fuera de muestra** (pestaña *Validación*, `R/validacion.R`):
+- **Validación fuera de muestra** (pestaña *Evidencia*, `R/validacion.R`):
   - **80/20 por sismo, repetido 500 veces**: el error de prueba tiene una mediana de 0,81 MMI.
   - **Dejar fuera cada sismo (LOEO)**: el error es de 0,83 MMI y el 82 % de las predicciones cae a ±1 grado.
   - **Veredicto: validado** (cumple 4 de 4 criterios fijados antes de medir).
@@ -35,9 +35,9 @@
 - **Congestión:** el pico de demanda escala con la intensidad sentida.
 - **Umbral del nivel de alerta en vivo:** es una **propuesta** de este prototipo; la norma vigente no fija umbrales.
 
-### Sintético (declarado) · Synthetic (declared)
+### Sintético (declarado)
 - La autonomía de las baterías y la redundancia de fibra de cada sitio.
 - Los hechos del escenario: porcentajes, horarios y número de llamadas.
 
-### Normativa · Legal sources
+### Normativa
 La base de conocimiento de 45 artículos verificados está en `../knowledge_base/`. Los textos oficiales están en `../../investigacion_P1/fuentes/`.

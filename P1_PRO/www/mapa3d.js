@@ -16,7 +16,9 @@
   const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
   const SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   const OFM = 'https://tiles.openfreemap.org/planet';          // edificios OSM (OpenMapTiles), sin clave
-  const EXAG = 1.6;                                             // exageración vertical del relieve
+  const EXAG = 1.6;
+  const ESTILO_CLARO = 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';   // tipo Google Maps
+  const ZOOM_3D = 12.5;   // desde este zoom las antenas se dibujan como columnas 3D                                             // exageración vertical del relieve
 
   const MMI_COLORS = [
     [255,255,255],[191,204,255],[160,230,255],[128,255,255],[122,255,147],
@@ -57,8 +59,8 @@
     const id = el.id;
     const center = JSON.parse(el.dataset.center || '[-77.03,-12.06]');
     const map = new maplibregl.Map({
-      container: el, style: BASE_STYLE, center: center,
-      zoom: parseFloat(el.dataset.zoom || '9.6'), pitch: 58, bearing: -18,
+      container: el, style: el.dataset.estilo === 'claro' ? ESTILO_CLARO : BASE_STYLE, center: center,
+      zoom: parseFloat(el.dataset.zoom || '9.6'), pitch: 45, bearing: -12,
       maxPitch: 85, attributionControl: { compact: true }
     });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -76,7 +78,7 @@
         }
       };
     }
-    const st = { id, map, overlay: null, ready: false, queue: [], data: {}, upd: null,
+    const st = { id, map, overlay: null, claro: el.dataset.estilo === 'claro', ready: false, queue: [], data: {}, upd: null,
                  anim: null, quakes: null, live: null, pulse: 0, terrain: false };
     const overlay = new deck.MapboxOverlay({
       interleaved: false, layers: [],
@@ -88,6 +90,7 @@
 
     map.on('load', () => {
       const sym = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
+
       map.addSource('dem', { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 13 });
       map.addSource('dem-hs', { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 13 });
       // Imagen satelital (Esri World Imagery)
@@ -197,18 +200,57 @@
       map.addLayer({ id: 'mmi', type: 'raster', source: 'mmi',
         paint: { 'raster-opacity': 0.62, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, 'hillshade');
     }
+    if (st.claro) isosistas(st);
     aplicarVisibilidad(st);
   }
+  // Líneas de igual intensidad (isosistas) con su etiqueta, como las curvas de nivel de un mapa
+  const COLOR_ISO = ['match', ['get', 'nivel'], 4, '#0284c7', 5, '#16a34a', 6, '#ca8a04', 7, '#ea580c', 8, '#dc2626', 9, '#7f1d1d', '#475569'];
+  function isosistas(st) {
+    const g = st.malla, map = st.map;
+    if (!g || !window.d3 || !d3.contours) return;
+    let vals = Float64Array.from(g.mmi, v => (v < 1 ? 0 : v));
+    if (d3.blur2) vals = d3.blur2({ data: vals, width: g.w, height: g.h }, 1).data;   // suaviza la malla de ~450 m
+    const max = vals.reduce((a, b) => Math.max(a, b), 0);
+    const niveles = [4, 5, 6, 7, 8, 9].filter(n => n <= max);
+    const W = g.bbox[0], E = g.bbox[1], S = g.bbox[2], N = g.bbox[3];
+    const fx = x => W + x / g.w * (E - W), fy = y => N - y / g.h * (N - S);
+    const feats = [];
+    d3.contours().size([g.w, g.h]).thresholds(niveles)(vals).forEach(c =>
+      c.coordinates.forEach(poly => poly.forEach(anillo => {
+        if (anillo.length < 12) return;   // descarta islas diminutas
+        feats.push({ type: 'Feature', properties: { nivel: c.value, etq: 'MMI ' + ROM[c.value - 1] },
+                     geometry: { type: 'LineString', coordinates: anillo.map(([x, y]) => [fx(x), fy(y)]) } });
+      })));
+    const fc = { type: 'FeatureCollection', features: feats };
+    if (map.getSource('iso')) { map.getSource('iso').setData(fc); return; }
+    map.addSource('iso', { type: 'geojson', data: fc });
+    map.addLayer({ id: 'iso', type: 'line', source: 'iso',
+      paint: { 'line-color': COLOR_ISO, 'line-opacity': 0.9,
+               'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.3, 13, 2.6] } }, st.sym);
+    map.addLayer({ id: 'iso-etq', type: 'symbol', source: 'iso',
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 340, 'text-field': ['get', 'etq'],
+                'text-font': ['Montserrat SemiBold', 'Open Sans Bold', 'Noto Sans Regular'], 'text-size': 11.5,
+                'text-keep-upright': true },
+      paint: { 'text-color': COLOR_ISO, 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 } });
+  }
+
   function aplicarVisibilidad(st) {
     const map = st.map, U = st.upd || {}, vis = U.vis || {};
     const set = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
-    const sat = U.base === 'satelite';
+    const sat = U.base === 'satelite', calles = st.claro && !sat;
     set('sat', sat);
-    if (map.getLayer('hillshade')) map.setPaintProperty('hillshade', 'hillshade-exaggeration', sat ? 0.25 : 0.6);
+    if (map.getLayer('hillshade')) map.setPaintProperty('hillshade', 'hillshade-exaggeration', sat ? 0.25 : calles ? 0.35 : 0.6);
     if (map.getLayer('mmi')) map.setPaintProperty('mmi', 'raster-opacity',
-      ['interpolate', ['linear'], ['zoom'], 10, sat ? 0.5 : 0.68, 14, sat ? 0.22 : 0.4]);
+      ['interpolate', ['linear'], ['zoom'], 9, sat ? 0.45 : calles ? 0.3 : 0.68, 11, sat ? 0.32 : calles ? 0.2 : 0.55, 14, sat ? 0.2 : calles ? 0.1 : 0.4]);
+    if (map.getLayer('dist-line')) {
+      map.setPaintProperty('dist-line', 'line-color', calles ? '#334155' : '#e6edf6');
+      map.setPaintProperty('dist-line', 'line-opacity', calles ? 0.5 : 0.45);
+    }
     set('mmi', vis.distritos !== false); set('dist-line', vis.distritos !== false);
+    const iso = vis.distritos !== false && U.modo !== 'aviso';
+    set('iso', iso); set('iso-etq', iso);
     set('costa', vis.costa !== false); set('edificios', vis.edificios !== false);
+    if (map.getLayer('costa')) map.setPaintProperty('costa', 'line-color', calles ? '#0369a1' : '#38bdf8');
   }
 
   // A escala de ciudad las columnas son grandes para verse; de cerca, alturas realistas de torre (20-70 m)
@@ -239,9 +281,9 @@
       }
       return box(h);
     }
-    if (L === 'sitios') {
+    if (L === 'sitios' || L === 'sitios-3d') {
       const st = info.layer.props.meta;
-      const i = info.index;
+      const i = typeof info.object === 'number' ? info.object : info.index;
       const e = ['Operativo','Con batería (sin red eléctrica)','CAÍDO','Restablecido'][st.est[i]];
       return box(`<b>Sitio ${st.ids[i]}</b> · Operador ${st.op[i]}<br>Estado: <b>${e}</b><br>${st.tec ? st.tec[i] + ' · ' + st.cel[i] + ' celda(s)<br>' : ''}Fuente: ${st.fuente[i]} (CC BY-SA 4.0)`);
     }
@@ -258,21 +300,53 @@
     const D = st.data, U = st.upd || {}, vis = U.vis || {};
     if (D.sitios && vis.sitios !== false) {
       const S = D.sitios, est = U.est || new Array(S.lon.length).fill(0), ops = U.ops || ['A','B','C','D'];
+      const soloProb = vis.solo_problemas === true;
+      // Orden de dibujo: operativas primero y las que tienen problemas encima (caídas al final)
+      const clave = [U.version, U.tver, ops.join(), soloProb].join('|');
+      if (st.ordenClave !== clave) {
+        const prio = [0, 2, 3, 1];   // operativa < batería < restablecida < caída  (0,1,2,3 = estados)
+        const idx = [];
+        for (let i = 0; i < S.lon.length; i++) {
+          if (!ops.includes(S.op[i])) continue;
+          if (soloProb && est[i] === 0) continue;
+          idx.push(i);
+        }
+        idx.sort((a, b) => ({0: 0, 1: 1, 3: 2, 2: 3})[est[a]] - ({0: 0, 1: 1, 3: 2, 2: 3})[est[b]]);
+        st.orden = idx; st.ordenClave = clave;
+      }
       const meta = { est, ids: S.id, op: S.op, fuente: S.fuente, tec: S.tec, cel: S.cel };
-      layers.push(new deck.ColumnLayer({
-        id: 'sitios', data: { length: S.lon.length }, meta, pickable: true,
-        diskResolution: 8, radius: 55 * escalaZoom(st), extruded: true, elevationScale: escalaZoom(st),
-        material: { ambient: 0.45, diffuse: 0.65, shininess: 40, specularColor: [255, 255, 255] },
-        getPosition: (_, { index }) => [S.lon[index], S.lat[index], st.terrain && S.z ? S.z[index] * EXAG : 0],
-        getElevation: (_, { index }) => ops.includes(S.op[index]) ? EST_ELEV[est[index]] : 0,
-        getFillColor: (_, { index }) => ops.includes(S.op[index]) ? EST_COLOR[est[index]].concat([230]) : [0,0,0,0],
-        updateTriggers: { getPosition: [st.terrain], getElevation: [U.version, U.tver, ops.join()], getFillColor: [U.version, U.tver, ops.join()] }
-      }));
+      const z = st.map.getZoom();
+      const pos = i => [S.lon[i], S.lat[i], st.terrain && S.z ? S.z[i] * EXAG : 0];
+      if (z >= ZOOM_3D) {
+        // Tamaño mínimo visible en pantalla (metros por píxel a la latitud del mapa)
+        const mpp = 156543.03 * Math.cos(st.map.getCenter().lat * Math.PI / 180) / Math.pow(2, z);
+        layers.push(new deck.ColumnLayer({
+          id: 'sitios-3d', data: st.orden, meta, pickable: true,   // id distinto al de los puntos: deck.gl no reutiliza la capa
+          diskResolution: 10, radius: Math.max(55 * escalaZoom(st), mpp * 2.4), extruded: true,
+          elevationScale: Math.max(escalaZoom(st), mpp * 9 / 230),
+          material: { ambient: 0.45, diffuse: 0.65, shininess: 40, specularColor: [255, 255, 255] },
+          getPosition: pos, getElevation: i => EST_ELEV[est[i]],
+          getFillColor: i => EST_COLOR[est[i]].concat([235]),
+          updateTriggers: { getPosition: [st.terrain], getElevation: [clave], getFillColor: [clave] }
+        }));
+      } else {
+        // Vista de ciudad: puntos planos pequeños, como los marcadores de un mapa web
+        layers.push(new deck.ScatterplotLayer({
+          id: 'sitios', data: st.orden, meta, pickable: true, radiusUnits: 'pixels',
+          stroked: true, lineWidthUnits: 'pixels', getLineWidth: i => est[i] === 0 ? 0 : 1,
+          getPosition: pos,
+          getRadius: i => est[i] === 0 ? 1.3 + Math.max(0, z - 10) * 0.5 : 3 + Math.max(0, z - 10) * 0.8,
+          getFillColor: i => EST_COLOR[est[i]].concat([est[i] === 0 ? 110 : 245]),
+          getLineColor: [20, 24, 32, 200],
+          updateTriggers: { getPosition: [st.terrain], getRadius: [clave, Math.round(z * 2)], getFillColor: [clave], getLineWidth: [clave] }
+        }));
+      }
     }
     if (D.servicios && vis.servicios !== false) {
       layers.push(new deck.ScatterplotLayer({
         id: 'servicios', data: D.servicios, pickable: true, radiusUnits: 'pixels',
-        getPosition: d => [d.lon, d.lat, st.terrain && d.z ? d.z * EXAG + 40 : 0], getRadius: 6, stroked: true, lineWidthMinPixels: 2,
+        getPosition: d => [d.lon, d.lat, st.terrain && d.z ? d.z * EXAG + 40 : 0], getRadius: 3.6, stroked: true, lineWidthMinPixels: 1.2,
+        visible: st.map.getZoom() >= 11,
         updateTriggers: { getPosition: [st.terrain] },
         getFillColor: d => d.amenity === 'hospital' ? [255,255,255,240] : [255,120,0,240],
         getLineColor: d => d.amenity === 'hospital' ? [220,20,60,255] : [80,30,0,255]
@@ -324,6 +398,9 @@
         getFillColor: [255,255,255,255] }));
     }
     st.overlay.setProps({ layers });
+    // Al pasar de puntos a columnas (o al revés) deck.gl necesita un redibujado explícito
+    const tipo = layers.map(l => l.constructor.layerName).join();
+    if (tipo !== st.tipoCapas) { st.tipoCapas = tipo; st.map.triggerRepaint(); setTimeout(() => st.map.triggerRepaint(), 60); }
   }
 
   // Pulso continuo (epicentro y sismos en vivo)
@@ -401,8 +478,12 @@
       render(st);
     }));
     Shiny.addCustomMessageHandler('p1_fly', msg => cuando(msg.id, st => {
+      if (msg.bounds) {   // sismo lejano: que se vean el epicentro y Lima
+        st.map.fitBounds(msg.bounds, { padding: 70, pitch: 35, bearing: 0, maxZoom: 9.4, duration: 2500 });
+        return;
+      }
       st.map.flyTo({ center: [msg.lon, msg.lat], zoom: msg.zoom || st.map.getZoom(),
-                     pitch: msg.pitch || 58, bearing: msg.bearing || -18, duration: 2500 });
+                     pitch: msg.pitch || 45, bearing: msg.bearing || -12, duration: 2500 });
     }));
   }
 

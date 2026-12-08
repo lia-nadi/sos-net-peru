@@ -45,6 +45,21 @@ CASOS <- list(
                 historia = "Un sismo moderado sentido en toda Lima. OSIPTEL reportó 38 antenas afectadas y ninguna interrupción: el modelo debe coincidir.",
                 pregunta = "¿El modelo reproduce lo que pasó?",
                 escenario = "Real 15/06/2025 Callao (USGS Mww 5.6; IGP 6.1)", politicas = list()),
+  junin = list(titulo = "Junín, noviembre de 2026", etiqueta = "Real · M6.7 · hace días", tipo = "Sismo real reciente",
+               icono = "bolt", color = "#0ea5e9",
+               historia = "Un M6.7 a 125 km de profundidad bajo Junín, el 20/11/2026. Se sintió en Lima (148 reportes al USGS). ¿Qué tan fuerte llega a la capital un sismo profundo y lejano?",
+               pregunta = "¿Debe preocupar a la red de Lima un sismo andino profundo?",
+               escenario = "Real 20/11/2026 Carhuamayo, Junín (USGS Mww 6.7)", politicas = list()),
+  ica = list(titulo = "Secuencia frente a Ica", etiqueta = "Real · M5.9 · nov. 2026", tipo = "Sismo real reciente",
+             icono = "water", color = "#06b6d4",
+             historia = "Tres sismos superficiales en el mar frente a Ica en seis días (M5.8, M5.4 y M5.9). Simula el mayor: ¿alcanza a Lima? ¿hay riesgo de tsunami?",
+             pregunta = "¿Qué tan lejos llega un sismo superficial en el mar?",
+             escenario = "Real 18/11/2026 frente a Ica (USGS Mww 5.9)", politicas = list()),
+  huancayo = list(titulo = "Huancayo, julio de 2026", etiqueta = "Real · M5.5 · superficial", tipo = "Sismo real reciente",
+                  icono = "mountain", color = "#a855f7",
+                  historia = "Un sismo de solo 10 km de profundidad en el valle del Mantaro, con intensidad VII cerca del epicentro. Lima está a casi 200 km.",
+                  pregunta = "¿Cómo se siente en Lima un sismo superficial de la sierra?",
+                  escenario = "Real 18/07/2026 Huancayo, Junín (USGS Mww 5.5)", politicas = list()),
   vacios = list(titulo = "¿Y si cerramos los vacíos?", etiqueta = "P1 + 3 políticas", tipo = "Qué pasaría si",
                 icono = "wand-magic-sparkles", color = "#14b8a6",
                 historia = "El mismo sismo P1, pero con alerta automática, activación por umbral y roaming de emergencia. Compara el antes y el después.",
@@ -82,12 +97,18 @@ leer_escenario <- function(s, est, t, distritos, sitios, curvas) {
     add("house-crack", "warning", "Sacudimiento moderado a fuerte",
         sprintf("El sismo se sentiría fuerte en %s (MMI %s). %s personas con intensidad VII o más.",
                 tools::toTitleCase(tolower(peor)), romano(mmi_max), fmt_m(s$pob_mmi7)))
-  } else {
+  } else if (mmi_max >= 4) {
     add("circle-check", "success", "Sismo moderado",
         sprintf("Intensidad máxima %s: se siente, pero no se esperan daños significativos ni caídas de la red.", romano(mmi_max)))
+  } else {
+    add("circle-check", "success", "Sismo leve",
+        sprintf("Intensidad máxima %s en Lima: lo sienten pocas personas; no se esperan daños ni caídas de la red.", romano(mmi_max)))
   }
-  # Alerta temprana
-  if (pct_tarde > 0.5) {
+  # Alerta temprana (solo tiene sentido si el sacudimiento en Lima es al menos moderado)
+  if (mmi_max < 5) {
+    add("bell", "secondary", "Alerta no necesaria para Lima",
+        sprintf("Con intensidad máxima %s, el sismo no justifica una alerta SISMATE en la capital. La carrera entre la alerta y la onda S importa en sismos fuertes: prueba el escenario P1.", romano(mmi_max)))
+  } else if (pct_tarde > 0.5) {
     add("bell-slash", "danger", "La alerta llega tarde",
         sprintf("El %d %% de la población recibiría la alerta DESPUÉS del sacudimiento: la detección toma %.0f s, pero la cadena de aprobación suma %.0f s más. %s",
                 round(100 * pct_tarde), s$t_det, s$t_alerta - s$t_det,
